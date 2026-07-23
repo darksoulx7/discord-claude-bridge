@@ -85,6 +85,11 @@ launchd restarts it automatically if it ever crashes. Logs go to `logs/out.log`
 and `logs/err.log` (not the terminal — there's nothing to watch live, see
 "How it works" above).
 
+> Before relying on this: launchd's environment is much sparser than your
+> shell's (no custom PATH, and Keychain-based OAuth login can fail from a
+> background daemon). Both bit us in initial setup — see **Troubleshooting**
+> below, specifically `CLAUDE_BIN` and the Keychain Access Control fix.
+
 **Service management commands:**
 
 | Action | Command |
@@ -101,6 +106,52 @@ code until you restart it — `launchctl kickstart -k ...` after every change.
 `bun run register:commands` is separate and only needed when the *slash
 command definitions themselves* change (name/description/options), not on
 every restart.
+
+## Troubleshooting
+
+Two environment gotchas showed up going from "works when I run it by hand" to
+"works as a launchd background service" — both are macOS/launchd-specific and
+worth knowing before you hit them again (e.g. on a fresh machine, or moving to
+a different service manager).
+
+### Bot replies "Claude CLI not available on this host — contact the bot operator"
+
+`err.log` will show `claude binary not found on PATH`. launchd services don't
+source your shell profile, so PATH customizations (Homebrew, `~/.local/bin`,
+nvm, etc.) aren't visible to them — a bare `spawn('claude', ...)` fails even
+though `claude` works fine when you type it in Terminal.
+
+**Fix:** set `CLAUDE_BIN` in `.env` to the absolute path from `which claude`
+(e.g. `/Users/elitewaresolutions/.local/bin/claude`) instead of relying on
+PATH lookup. `src/config.ts` already reads this override. Restart the service
+after changing it.
+
+### Bot replies with an error and logs show `"result":"Not logged in · Please run /login"`
+
+This can happen even after fixing the PATH issue above — it's a *second*,
+unrelated problem. Claude Code's OAuth login is read from macOS Keychain (item
+`Claude Code-credentials`). Keychain access-control lists are scoped to the
+requesting process/binary; a background `launchd` daemon apparently doesn't
+qualify as an already-trusted context the way an interactive Terminal session
+does, so the keychain read is denied immediately (no prompt, no hang — it just
+fails fast) even though the same `claude -p` command works perfectly when run
+by hand.
+
+**Fix:**
+1. Open **Keychain Access** → search `Claude Code` → double-click
+   **Claude Code-credentials** → **Access Control** tab.
+2. Either add the specific `claude` binary as an always-allowed app, or (more
+   durable, since the binary lives at a version-specific path like
+   `~/.local/share/claude/versions/<version>/` that changes on every update)
+   select **"Allow all applications to access this item."**
+3. **Save Changes** — macOS will prompt for your account password.
+4. Restart the service: `launchctl kickstart -k gui/$UID/com.elitewaresolutions.discord-claude-bridge`.
+
+If you'd rather not touch Keychain ACLs at all, the alternative is setting
+`ANTHROPIC_API_KEY` (a real Anthropic Console API key) so the CLI authenticates
+via API key instead of OAuth/Keychain — simpler and keychain-independent, but
+billed separately via Anthropic Console pay-as-you-go rather than your existing
+Claude subscription. Not needed here since the Keychain fix above worked.
 
 ## Known limitations
 

@@ -55,7 +55,8 @@ export async function invokeClaude(opts: InvokeOptions): Promise<InvokeResult> {
   const timeoutMs = opts.timeoutMs ?? CLAUDE_TURN_TIMEOUT_MS
 
   return new Promise<InvokeResult>((resolve, reject) => {
-    const child = spawn(CLAUDE_BIN, argv, { cwd: WORKSPACE_DIR })
+    // stdin: 'ignore' — the CLI otherwise waits ~3s hoping for piped input before proceeding.
+    const child = spawn(CLAUDE_BIN, argv, { cwd: WORKSPACE_DIR, stdio: ['ignore', 'pipe', 'pipe'] })
 
     let stdout = ''
     let stderr = ''
