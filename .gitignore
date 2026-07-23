@@ -1,0 +1,6 @@
+.env
+node_modules/
+data/
+logs/
+workspace/.claude/settings.local.json
+*.tmp
